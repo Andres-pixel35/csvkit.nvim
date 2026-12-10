@@ -20,6 +20,7 @@ View, sort, filter and fill in CSV files without leaving Neovim. No dependencies
 - **Table view** (`:Csvkit view`): a separate table where you can try sorts, filters and edits safely. Nothing reaches the file until you run `:Csvkit apply`.
 - **Browser preview** (`:Csvkit preview`): the file as a table in your browser, with sorting and filtering, refreshed as you edit.
 - **Restore** the file exactly as it was when you opened it, even after saving.
+- **Gzipped files.** With `extensions = { "csv", "csv.gz" }`, a `.csv.gz` file works like a plain CSV: Neovim's built-in gzip plugin unzips it when it opens and zips it again on `:w`.
 - **Every command is one undo step**, and rows a command doesn't touch keep their exact text.
 - Loads nothing until you open a CSV file or run a command, so it doesn't slow down Neovim's startup.
 

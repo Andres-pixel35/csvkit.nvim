@@ -5,7 +5,7 @@
 -- one that makes a copy.
 local M = {}
 
--- buffer -> { path, file, fenc, ff, lines = its line count, head, tail, size,
+-- buffer -> { path, file, fenc, ff, gz, lines = its line count, head, tail, size,
 -- stored, seen }: head / tail are the lines at the start / end of the buffer
 -- that no change has touched since it was read (math.huge: no change yet; 0
 -- when unknown), so a restore reads only the lines between them. file is the
@@ -131,6 +131,8 @@ local function make_copy(buf, file)
     file = file,
     fenc = vim.bo[buf].fileencoding,
     ff = vim.bo[buf].fileformat,
+    -- Neovim's gzip plugin unzipped the file into the buffer; the copy is still zipped
+    gz = file:match("%.gz$") ~= nil and vim.b[buf].uncompressOk == 1,
     lines = vim.api.nvim_buf_line_count(buf),
     head = edge,
     tail = edge,
@@ -182,6 +184,20 @@ function M.check(buf)
   return copy
 end
 
+-- Unzips the gzipped file path into dest as the gzip plugin does: gzip on a
+-- .gz copy, no shell. Raises when dest isn't made.
+local function gunzip(path, dest)
+  local gz = dest .. ".gz"
+  local ok, err = vim.uv.fs_copyfile(path, gz, { ficlone = true })
+  if not ok then
+    error(err, 0)
+  end
+  local r = vim.system({ "gzip", "-dn", gz }):wait()
+  if vim.fn.filereadable(dest) == 0 then -- like the plugin, a warning (exit 2) is fine
+    error("gzip: " .. vim.trim(r.stderr), 0)
+  end
+end
+
 -- Lines [first, last) (0-based) of buf's copy as Neovim read the file: its
 -- encoding and line format are the ones the buffer was opened with.
 function M.lines(buf, first, last)
@@ -191,11 +207,15 @@ function M.lines(buf, first, last)
   if not copy.fenc:match("^[%w%-]*$") then
     error(("csvkit: can't restore: the file's encoding %q is not a valid name"):format(copy.fenc), 0)
   end
+  local src = copy.gz and vim.fn.tempname() or copy.path
   local scratch = vim.api.nvim_create_buf(false, true)
   local ok, lines = pcall(function()
+    if copy.gz then
+      gunzip(copy.path, src)
+    end
     local opts = (copy.fenc ~= "" and " ++enc=" .. copy.fenc or "") .. " ++ff=" .. copy.ff
     vim.api.nvim_buf_call(scratch, function()
-      vim.cmd(("silent noautocmd keepalt 0read%s %s"):format(opts, vim.fn.fnameescape(copy.path)))
+      vim.cmd(("silent noautocmd keepalt 0read%s %s"):format(opts, vim.fn.fnameescape(src)))
     end)
     -- :read leaves the empty line the buffer started with after the text
     local n = vim.api.nvim_buf_line_count(scratch)
@@ -203,9 +223,13 @@ function M.lines(buf, first, last)
   end)
   vim.api.nvim_buf_delete(scratch, { force = true })
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(b) == copy.path then
+    if vim.api.nvim_buf_get_name(b) == src then
       vim.api.nvim_buf_delete(b, { force = true }) -- :read lists the file it read
     end
+  end
+  if copy.gz then
+    vim.fn.delete(src)
+    vim.fn.delete(src .. ".gz") -- left when gzip failed
   end
   if not ok then
     error(lines, 0)

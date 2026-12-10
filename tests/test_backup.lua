@@ -215,6 +215,16 @@ return {
     eq(lines(), { "a,b", "café,2" })
   end,
 
+  ["restore brings back a .csv.gz that Neovim's gzip plugin unzipped"] = function()
+    local file = vim.fn.tempname() .. ".csv"
+    vim.fn.writefile(ORIGINAL, file)
+    assert(vim.system({ "gzip", file }):wait().code == 0)
+    vim.cmd.edit(file .. ".gz")
+    vim.api.nvim_buf_set_lines(0, 1, 2, false, { "Eva,22" })
+    csvkit("restore")
+    eq(lines(), ORIGINAL)
+  end,
+
   [":bdelete and :bwipeout delete the copy"] = function()
     for _, cmd in ipairs({ "bdelete", "bwipeout" }) do
       local buf = open_file(ORIGINAL)
